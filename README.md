@@ -52,10 +52,11 @@ const response = await fetch(url);
   - Optionally change TTL
   - Click **Create API Token**
 - On the next screen you'll be provided with four values that you'll need later:
-  - **Token Value**: `R2_TOKEN`
-  - **Access Key ID**: `R2_ACCESS_KEY_ID`
+  - **Token Value**: `CLOUDFLARE_API_TOKEN`
+  - **Access Key ID**: `CLOUDFLARE_API_TOKEN_ID` or `R2_ACCESS_KEY_ID`
   - **Secret Access Key**: `R2_SECRET_ACCESS_KEY`
-  - **Endpoint**: `R2_ENDPOINT`
+  - **Endpoint**: `R2_ENDPOINT`. Your account ID (`CLOUDFLARE_ACCOUNT_ID`) is
+    the first part of its hostname.
 
 ### Convex App
 
@@ -84,15 +85,35 @@ app.use(r2);
 export default app;
 ```
 
-Set your API credentials using the values you recorded earlier:
+Set your credentials using the values you recorded earlier. You can use either a
+Cloudflare API token or an S3 key pair.
+
+**Option 1: Cloudflare API token.** The component derives the S3 key pair from
+the token, so you only manage one secret.
 
 ```sh
-npx convex env set R2_TOKEN xxxxx
+npx convex env set CLOUDFLARE_API_TOKEN xxxxx
+npx convex env set CLOUDFLARE_API_TOKEN_ID xxxxx
+npx convex env set CLOUDFLARE_ACCOUNT_ID xxxxx
+npx convex env set R2_BUCKET xxxxx
+```
+
+Any Cloudflare API token with R2 permissions works. Its ID is its Access Key ID.
+For a token made outside the R2 page, get the ID from
+`GET https://api.cloudflare.com/client/v4/user/tokens/verify`, or from
+`/accounts/<ACCOUNT_ID>/tokens/verify` for an account token. If your bucket is
+in a jurisdiction, also set `R2_JURISDICTION`, for example to `eu`.
+
+**Option 2: S3 key pair.**
+
+```sh
 npx convex env set R2_ACCESS_KEY_ID xxxxx
 npx convex env set R2_SECRET_ACCESS_KEY xxxxx
 npx convex env set R2_ENDPOINT xxxxx
 npx convex env set R2_BUCKET xxxxx
 ```
+
+If both are set, the component uses the S3 key pair.
 
 Note: Environment variables are only needed if you don't pass config directly to
 the `R2` constructor. You can also pass individual values to override specific
@@ -118,6 +139,9 @@ const archive = new R2(components.r2, {
   secretAccessKey: process.env.ARCHIVE_SECRET_ACCESS_KEY!,
 });
 ```
+
+With an API token, you can pass just `bucket` and reuse the token from your
+environment variables, as long as the token can access that bucket.
 
 Each instance maintains its own config and S3 client. Metadata from all buckets
 coexists in the same Convex table, indexed by bucket name.
