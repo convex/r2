@@ -21,6 +21,8 @@ import {
   createR2Client,
   paginationReturnValidator,
   r2ConfigValidator,
+  r2EndpointForAccount,
+  secretAccessKeyFromApiToken,
 } from "../shared.js";
 import schema from "../component/schema.js";
 import { v4 as uuidv4 } from "uuid";
@@ -34,21 +36,50 @@ export type R2Callbacks = {
   >;
 };
 
-const parseConfig = (config: Infer<typeof r2ConfigValidator>) => {
-  const envVarNames: Record<keyof typeof config, string> = {
+/**
+ * Where the S3 credentials came from: an R2 S3 key pair, or derived from a
+ * Cloudflare API token with R2 permissions.
+ */
+export type R2CredentialSource = "s3KeyPair" | "apiToken";
+
+const fieldNames: Record<
+  R2CredentialSource,
+  Record<keyof Infer<typeof r2ConfigValidator>, string>
+> = {
+  s3KeyPair: {
     bucket: "R2_BUCKET",
     endpoint: "R2_ENDPOINT",
     accessKeyId: "R2_ACCESS_KEY_ID",
     secretAccessKey: "R2_SECRET_ACCESS_KEY",
-  };
+  },
+  apiToken: {
+    bucket: "R2_BUCKET",
+    endpoint: "CLOUDFLARE_ACCOUNT_ID",
+    accessKeyId: "CLOUDFLARE_API_TOKEN_ID",
+    secretAccessKey: "CLOUDFLARE_API_TOKEN",
+  },
+};
+
+const parseConfig = (
+  config: Infer<typeof r2ConfigValidator>,
+  source: R2CredentialSource = "s3KeyPair",
+) => {
+  const envVarNames = fieldNames[source];
   const missingFields = Object.keys(envVarNames).filter(
     (key) => !config[key as keyof typeof config],
   );
   if (missingFields.length > 0) {
+    const names = missingFields.map(
+      (key) => envVarNames[key as keyof typeof envVarNames],
+    );
     throw new Error(
       `R2 configuration is missing required fields: ${missingFields.join(", ")}\n` +
-        `Set them via environment variables (${missingFields.map((key) => envVarNames[key as keyof typeof envVarNames]).join(", ")}) ` +
-        `or pass them as options to the R2 constructor.`,
+        `Set them via environment variables (${names.join(", ")}) ` +
+        `or pass them as options to the R2 constructor.` +
+        (source === "apiToken"
+          ? "\nWith a Cloudflare API token, the token ID is the Access Key ID " +
+            "shown when you created the token."
+          : ""),
     );
   }
   return config;
@@ -93,6 +124,8 @@ type ActionCtx = Pick<
 
 export class R2 {
   public readonly config: Infer<typeof r2ConfigValidator>;
+  /** Whether `config` holds an R2 S3 key pair or one derived from an API token. */
+  public readonly credentialSource: R2CredentialSource;
   private _client: S3Client | undefined;
 
   /**
@@ -100,7 +133,9 @@ export class R2 {
    */
   get client(): S3Client {
     if (!this._client) {
-      this._client = createR2Client(parseConfig(this.config));
+      this._client = createR2Client(
+        parseConfig(this.config, this.credentialSource),
+      );
     }
     return this._client;
   }
@@ -134,6 +169,19 @@ export class R2 {
    *   - `endpoint` - The R2 endpoint URL. Falls back to `R2_ENDPOINT` env var.
    *   - `accessKeyId` - The R2 access key ID. Falls back to `R2_ACCESS_KEY_ID` env var.
    *   - `secretAccessKey` - The R2 secret access key. Falls back to `R2_SECRET_ACCESS_KEY` env var.
+   *
+   *   Instead of the S3 key pair, a Cloudflare API token with R2 permissions
+   *   can be used. The S3 key pair is derived from it.
+   *   - `apiToken` - Falls back to `CLOUDFLARE_API_TOKEN`, then `R2_TOKEN`.
+   *   - `apiTokenId` - The token's ID (its S3 Access Key ID). Falls back to
+   *     `CLOUDFLARE_API_TOKEN_ID`.
+   *   - `accountId` - Used to build the endpoint. Falls back to
+   *     `CLOUDFLARE_ACCOUNT_ID`.
+   *   - `jurisdiction` - For buckets created in a jurisdiction, such as "eu".
+   *     Falls back to `R2_JURISDICTION`.
+   *
+   *   An S3 key pair takes precedence over an API token, and options take
+   *   precedence over environment variables.
    *   - `defaultBatchSize` - The default batch size to use for pagination.
    */
   constructor(
@@ -151,21 +199,64 @@ export class R2 {
       R2_ACCESS_KEY_ID?: string;
       /** @deprecated Use `secretAccessKey` instead. */
       R2_SECRET_ACCESS_KEY?: string;
+      apiToken?: string;
+      apiTokenId?: string;
+      accountId?: string;
+      jurisdiction?: string;
       defaultBatchSize?: number;
     } = {},
   ) {
+    const env = process.env;
+    const bucket = options?.bucket ?? options?.R2_BUCKET ?? env.R2_BUCKET!;
+    const optionSecret =
+      options?.secretAccessKey ?? options?.R2_SECRET_ACCESS_KEY;
+    // Options beat environment variables, and at each level an S3 key pair
+    // beats an API token, so existing setups keep their behavior.
+    const apiToken =
+      optionSecret !== undefined
+        ? undefined
+        : (options?.apiToken ??
+          (env.R2_SECRET_ACCESS_KEY !== undefined
+            ? undefined
+            : (env.CLOUDFLARE_API_TOKEN ?? env.R2_TOKEN)));
+
+    if (apiToken === undefined) {
+      this.credentialSource = "s3KeyPair";
+      this.config = {
+        bucket,
+        endpoint: options?.endpoint ?? options?.R2_ENDPOINT ?? env.R2_ENDPOINT!,
+        accessKeyId:
+          options?.accessKeyId ??
+          options?.R2_ACCESS_KEY_ID ??
+          env.R2_ACCESS_KEY_ID!,
+        secretAccessKey: optionSecret ?? env.R2_SECRET_ACCESS_KEY!,
+      };
+      return;
+    }
+
+    this.credentialSource = "apiToken";
+    const jurisdiction = options?.jurisdiction ?? env.R2_JURISDICTION;
+    const optionEndpoint =
+      options?.endpoint ??
+      options?.R2_ENDPOINT ??
+      (options?.accountId
+        ? r2EndpointForAccount(options.accountId, jurisdiction)
+        : undefined);
+    const envEndpoint =
+      env.R2_ENDPOINT ??
+      (env.CLOUDFLARE_ACCOUNT_ID
+        ? r2EndpointForAccount(env.CLOUDFLARE_ACCOUNT_ID, jurisdiction)
+        : undefined);
     this.config = {
-      bucket: options?.bucket ?? options?.R2_BUCKET ?? process.env.R2_BUCKET!,
-      endpoint:
-        options?.endpoint ?? options?.R2_ENDPOINT ?? process.env.R2_ENDPOINT!,
+      bucket,
+      endpoint: (optionEndpoint ?? envEndpoint)!,
       accessKeyId:
+        options?.apiTokenId ??
         options?.accessKeyId ??
         options?.R2_ACCESS_KEY_ID ??
-        process.env.R2_ACCESS_KEY_ID!,
-      secretAccessKey:
-        options?.secretAccessKey ??
-        options?.R2_SECRET_ACCESS_KEY ??
-        process.env.R2_SECRET_ACCESS_KEY!,
+        env.CLOUDFLARE_API_TOKEN_ID ??
+        env.R2_ACCESS_KEY_ID!,
+      secretAccessKey: apiToken ? secretAccessKeyFromApiToken(apiToken) : "",
     };
   }
   /**
