@@ -35,11 +35,11 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "mutation",
         "internal",
         {
-          accessKeyId: string;
-          bucket: string;
-          endpoint: string;
+          accessKeyId?: string;
+          bucket?: string;
+          endpoint?: string;
           key: string;
-          secretAccessKey: string;
+          secretAccessKey?: string;
         },
         null,
         Name
@@ -48,11 +48,11 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "action",
         "internal",
         {
-          accessKeyId: string;
-          bucket: string;
-          endpoint: string;
+          accessKeyId?: string;
+          bucket?: string;
+          endpoint?: string;
           key: string;
-          secretAccessKey: string;
+          secretAccessKey?: string;
         },
         null,
         Name
@@ -61,11 +61,11 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "query",
         "internal",
         {
-          accessKeyId: string;
-          bucket: string;
-          endpoint: string;
+          accessKeyId?: string;
+          bucket?: string;
+          endpoint?: string;
           key: string;
-          secretAccessKey: string;
+          secretAccessKey?: string;
         },
         {
           bucket: string;
@@ -84,15 +84,15 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "query",
         "internal",
         {
-          accessKeyId: string;
-          bucket: string;
+          accessKeyId?: string;
+          bucket?: string;
           cursor?: string;
           endCursor?: string | null;
-          endpoint: string;
+          endpoint?: string;
           limit?: number;
           maximumBytesRead?: number;
           maximumRowsRead?: number;
-          secretAccessKey: string;
+          secretAccessKey?: string;
         },
         {
           continueCursor: string;
@@ -117,10 +117,10 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "action",
         "internal",
         {
-          accessKeyId: string;
-          bucket: string;
-          endpoint: string;
-          secretAccessKey: string;
+          accessKeyId?: string;
+          bucket?: string;
+          endpoint?: string;
+          secretAccessKey?: string;
           url: string;
         },
         any,
@@ -130,12 +130,12 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "action",
         "internal",
         {
-          accessKeyId: string;
-          bucket: string;
-          endpoint: string;
+          accessKeyId?: string;
+          bucket?: string;
+          endpoint?: string;
           key: string;
           onComplete?: string;
-          secretAccessKey: string;
+          secretAccessKey?: string;
         },
         null,
         Name
