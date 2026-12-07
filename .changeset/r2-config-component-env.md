@@ -5,7 +5,7 @@
 Add optional `R2_BUCKET`, `R2_ENDPOINT`, `R2_ACCESS_KEY_ID` and
 `R2_SECRET_ACCESS_KEY` component env vars. When all four are set, the component
 uses them in place of the config forwarded by the client. Requires `convex`
-1.43.0 or newer.
+1.43.0 or newer. (#107)
 
 To migrate, bind the env vars in `convex/convex.config.ts`. The `R2` client
 still needs them too, so keep the deployment env vars:
