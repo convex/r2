@@ -8,11 +8,8 @@ import {
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
-import {
-  createR2Client,
-  paginationReturnValidator,
-  r2ConfigValidator,
-} from "../shared.js";
+import { createR2Client, paginationReturnValidator } from "../shared.js";
+import { r2ConfigArgs, resolveR2Config } from "./config.js";
 import type { Doc, TableNames } from "./_generated/dataModel.js";
 import { api, components } from "./_generated/api.js";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
@@ -32,16 +29,17 @@ const getUrl = async (r2: S3Client, bucket: string, key: string) => {
 
 export const store = action({
   args: {
-    ...r2ConfigValidator.fields,
+    ...r2ConfigArgs,
     url: v.string(),
   },
   handler: async (_ctx, args) => {
-    const r2 = createR2Client(args);
+    const r2Config = resolveR2Config(args);
+    const r2 = createR2Client(r2Config);
     const response = await fetch(args.url);
     const blob = await response.blob();
     const key = crypto.randomUUID();
     const command = new PutObjectCommand({
-      Bucket: args.bucket,
+      Bucket: r2Config.bucket,
       Key: key,
       Body: blob,
       ContentType: response.headers.get("Content-Type") ?? undefined,
@@ -54,7 +52,7 @@ export const store = action({
 export const getMetadata = query({
   args: {
     key: v.string(),
-    ...r2ConfigValidator.fields,
+    ...r2ConfigArgs,
   },
   returns: v.union(
     v.object({
@@ -65,12 +63,13 @@ export const getMetadata = query({
     v.null(),
   ),
   handler: async (ctx, args) => {
-    const { key, ...r2Config } = args;
+    const { key } = args;
+    const r2Config = resolveR2Config(args);
     const r2 = createR2Client(r2Config);
     const metadata = await ctx.db
       .query("metadata")
       .withIndex("bucket_key", (q) =>
-        q.eq("bucket", args.bucket).eq("key", args.key),
+        q.eq("bucket", r2Config.bucket).eq("key", key),
       )
       .unique();
     if (!metadata) {
@@ -91,7 +90,7 @@ export const listMetadata = query({
     endCursor: v.optional(v.union(v.string(), v.null())),
     maximumRowsRead: v.optional(v.number()),
     maximumBytesRead: v.optional(v.number()),
-    ...r2ConfigValidator.fields,
+    ...r2ConfigArgs,
   },
   returns: paginationReturnValidator(
     v.object({
@@ -101,14 +100,9 @@ export const listMetadata = query({
     }),
   ),
   handler: async (ctx, args) => {
-    const {
-      limit,
-      cursor,
-      endCursor,
-      maximumRowsRead,
-      maximumBytesRead,
-      ...r2Config
-    } = args;
+    const { limit, cursor, endCursor, maximumRowsRead, maximumBytesRead } =
+      args;
+    const r2Config = resolveR2Config(args);
     const r2 = createR2Client(r2Config);
     const results = await ctx.db
       .query("metadata")
@@ -170,11 +164,12 @@ export const syncMetadata = action({
   args: {
     key: v.string(),
     onComplete: v.optional(v.string()),
-    ...r2ConfigValidator.fields,
+    ...r2ConfigArgs,
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { key, ...r2Config } = args;
+    const { key } = args;
+    const r2Config = resolveR2Config(args);
     const r2 = createR2Client(r2Config);
     const command = new HeadObjectCommand({
       Bucket: r2Config.bucket,
@@ -226,11 +221,12 @@ export const deleteMetadata = mutation({
 export const deleteR2Object = action({
   args: {
     key: v.string(),
-    ...r2ConfigValidator.fields,
+    ...r2ConfigArgs,
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { key, ...r2Config } = args;
+    const { key } = args;
+    const r2Config = resolveR2Config(args);
     const r2 = createR2Client(r2Config);
     await r2.send(
       new DeleteObjectCommand({ Bucket: r2Config.bucket, Key: key }),
@@ -241,14 +237,15 @@ export const deleteR2Object = action({
 export const deleteObject = mutation({
   args: {
     key: v.string(),
-    ...r2ConfigValidator.fields,
+    ...r2ConfigArgs,
   },
   returns: v.null(),
   handler: async (ctx, args) => {
+    const { bucket } = resolveR2Config(args);
     const metadata = await ctx.db
       .query("metadata")
       .withIndex("bucket_key", (q) =>
-        q.eq("bucket", args.bucket).eq("key", args.key),
+        q.eq("bucket", bucket).eq("key", args.key),
       )
       .unique();
     if (metadata) {

@@ -73,7 +73,7 @@
     }
   },
   "peerDependencies": {
-    "convex": "^1.25.4",
+    "convex": "^1.43.0",
     "convex-svelte": "^0.0.11 || ^0.0.12 || ^0.13.0",
     "convex-vue": "^0.1.5",
     "react": "^18 || ^19",

@@ -51,8 +51,7 @@ const response = await fetch(url);
   - Under **Specify bucket**, select the bucket you created above
   - Optionally change TTL
   - Click **Create API Token**
-- On the next screen you'll be provided with four values that you'll need later:
-  - **Token Value**: `R2_TOKEN`
+- On the next screen you'll be provided with the values you'll need later:
   - **Access Key ID**: `R2_ACCESS_KEY_ID`
   - **Secret Access Key**: `R2_SECRET_ACCESS_KEY`
   - **Endpoint**: `R2_ENDPOINT`
@@ -70,57 +69,92 @@ Install the component package:
 npm install @convex-dev/r2
 ```
 
-Create a `convex.config.ts` file in your app's `convex/` folder and install the
-component by calling `use`:
-
-```ts
-// convex/convex.config.ts
-import { defineApp } from "convex/server";
-import r2 from "@convex-dev/r2/convex.config.js";
-
-const app = defineApp();
-app.use(r2);
-
-export default app;
-```
-
 Set your API credentials using the values you recorded earlier:
 
 ```sh
-npx convex env set R2_TOKEN xxxxx
 npx convex env set R2_ACCESS_KEY_ID xxxxx
 npx convex env set R2_SECRET_ACCESS_KEY xxxxx
 npx convex env set R2_ENDPOINT xxxxx
 npx convex env set R2_BUCKET xxxxx
 ```
 
-Note: Environment variables are only needed if you don't pass config directly to
-the `R2` constructor. You can also pass individual values to override specific
-environment variables.
+Create a `convex.config.ts` file in your app's `convex/` folder and install the
+component by calling `use`, passing the config to it as component environment
+variables:
+
+```ts
+// convex/convex.config.ts
+import { defineApp } from "convex/server";
+import { v } from "convex/values";
+import r2 from "@convex-dev/r2/convex.config.js";
+
+const app = defineApp({
+  env: {
+    R2_BUCKET: v.string(),
+    R2_ENDPOINT: v.string(),
+    R2_ACCESS_KEY_ID: v.string(),
+    R2_SECRET_ACCESS_KEY: v.string(),
+  },
+});
+app.use(r2, {
+  env: {
+    R2_BUCKET: app.env.R2_BUCKET,
+    R2_ENDPOINT: app.env.R2_ENDPOINT,
+    R2_ACCESS_KEY_ID: app.env.R2_ACCESS_KEY_ID,
+    R2_SECRET_ACCESS_KEY: app.env.R2_SECRET_ACCESS_KEY,
+  },
+});
+
+export default app;
+```
+
+The `R2` client also reads these from your app's environment, since it signs
+upload and download URLs itself. You can pass them to the `R2` constructor
+instead. See
+[passing environment variables to components](https://docs.convex.dev/production/environment-variables#component-env-vars)
+for how component env vars work.
 
 ### Using multiple buckets
 
-To use multiple R2 buckets, create separate `R2` instances with different
-config:
+Each install of the component serves one bucket. To use several buckets, install
+the component once per bucket, each with its own env:
+
+```ts
+// convex/convex.config.ts
+app.use(r2, {
+  env: {
+    R2_BUCKET: app.env.R2_BUCKET,
+    R2_ENDPOINT: app.env.R2_ENDPOINT,
+    R2_ACCESS_KEY_ID: app.env.R2_ACCESS_KEY_ID,
+    R2_SECRET_ACCESS_KEY: app.env.R2_SECRET_ACCESS_KEY,
+  },
+});
+app.use(r2, {
+  name: "r2Archive",
+  env: {
+    R2_BUCKET: app.env.ARCHIVE_BUCKET,
+    R2_ENDPOINT: app.env.ARCHIVE_ENDPOINT,
+    R2_ACCESS_KEY_ID: app.env.ARCHIVE_ACCESS_KEY_ID,
+    R2_SECRET_ACCESS_KEY: app.env.ARCHIVE_SECRET_ACCESS_KEY,
+  },
+});
+```
+
+Then create an `R2` client for each install, passing the archive client its own
+config for signing URLs:
 
 ```ts
 import { R2 } from "@convex-dev/r2";
 import { components } from "./_generated/api";
 
-// Primary bucket — reads from R2_* environment variables
 const primary = new R2(components.r2);
-
-// Archive bucket — configured explicitly
-const archive = new R2(components.r2, {
+const archive = new R2(components.r2Archive, {
   bucket: process.env.ARCHIVE_BUCKET!,
   endpoint: process.env.ARCHIVE_ENDPOINT!,
   accessKeyId: process.env.ARCHIVE_ACCESS_KEY_ID!,
   secretAccessKey: process.env.ARCHIVE_SECRET_ACCESS_KEY!,
 });
 ```
-
-Each instance maintains its own config and S3 client. Metadata from all buckets
-coexists in the same Convex table, indexed by bucket name.
 
 ## Uploading files
 
