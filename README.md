@@ -117,10 +117,36 @@ for how component env vars work.
 ### Using multiple buckets
 
 Each install of the component serves one bucket. To use several buckets, install
-the component once per bucket, each with its own env:
+the component once per bucket, each with its own env. Set the second bucket's
+values under their own names:
+
+```sh
+npx convex env set ARCHIVE_BUCKET xxxxx
+npx convex env set ARCHIVE_ENDPOINT xxxxx
+npx convex env set ARCHIVE_ACCESS_KEY_ID xxxxx
+npx convex env set ARCHIVE_SECRET_ACCESS_KEY xxxxx
+```
+
+Then declare both sets in `defineApp` and pass each to its install:
 
 ```ts
 // convex/convex.config.ts
+import { defineApp } from "convex/server";
+import { v } from "convex/values";
+import r2 from "@convex-dev/r2/convex.config.js";
+
+const app = defineApp({
+  env: {
+    R2_BUCKET: v.string(),
+    R2_ENDPOINT: v.string(),
+    R2_ACCESS_KEY_ID: v.string(),
+    R2_SECRET_ACCESS_KEY: v.string(),
+    ARCHIVE_BUCKET: v.string(),
+    ARCHIVE_ENDPOINT: v.string(),
+    ARCHIVE_ACCESS_KEY_ID: v.string(),
+    ARCHIVE_SECRET_ACCESS_KEY: v.string(),
+  },
+});
 app.use(r2, {
   env: {
     R2_BUCKET: app.env.R2_BUCKET,
@@ -138,6 +164,8 @@ app.use(r2, {
     R2_SECRET_ACCESS_KEY: app.env.ARCHIVE_SECRET_ACCESS_KEY,
   },
 });
+
+export default app;
 ```
 
 Then create an `R2` client for each install, passing the archive client its own
