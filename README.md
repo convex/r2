@@ -51,8 +51,7 @@ const response = await fetch(url);
   - Under **Specify bucket**, select the bucket you created above
   - Optionally change TTL
   - Click **Create API Token**
-- On the next screen you'll be provided with four values that you'll need later:
-  - **Token Value**: `R2_TOKEN`
+- On the next screen you'll be provided with the values you'll need later:
   - **Access Key ID**: `R2_ACCESS_KEY_ID`
   - **Secret Access Key**: `R2_SECRET_ACCESS_KEY`
   - **Endpoint**: `R2_ENDPOINT`
@@ -70,57 +69,120 @@ Install the component package:
 npm install @convex-dev/r2
 ```
 
-Create a `convex.config.ts` file in your app's `convex/` folder and install the
-component by calling `use`:
-
-```ts
-// convex/convex.config.ts
-import { defineApp } from "convex/server";
-import r2 from "@convex-dev/r2/convex.config.js";
-
-const app = defineApp();
-app.use(r2);
-
-export default app;
-```
-
 Set your API credentials using the values you recorded earlier:
 
 ```sh
-npx convex env set R2_TOKEN xxxxx
 npx convex env set R2_ACCESS_KEY_ID xxxxx
 npx convex env set R2_SECRET_ACCESS_KEY xxxxx
 npx convex env set R2_ENDPOINT xxxxx
 npx convex env set R2_BUCKET xxxxx
 ```
 
-Note: Environment variables are only needed if you don't pass config directly
-to the `R2` constructor. You can also pass individual values to override
-specific environment variables.
+Create a `convex.config.ts` file in your app's `convex/` folder and install the
+component by calling `use`, passing the config to it as component environment
+variables:
+
+```ts
+// convex/convex.config.ts
+import { defineApp } from "convex/server";
+import { v } from "convex/values";
+import r2 from "@convex-dev/r2/convex.config.js";
+
+const app = defineApp({
+  env: {
+    R2_BUCKET: v.string(),
+    R2_ENDPOINT: v.string(),
+    R2_ACCESS_KEY_ID: v.string(),
+    R2_SECRET_ACCESS_KEY: v.string(),
+  },
+});
+app.use(r2, {
+  env: {
+    R2_BUCKET: app.env.R2_BUCKET,
+    R2_ENDPOINT: app.env.R2_ENDPOINT,
+    R2_ACCESS_KEY_ID: app.env.R2_ACCESS_KEY_ID,
+    R2_SECRET_ACCESS_KEY: app.env.R2_SECRET_ACCESS_KEY,
+  },
+});
+
+export default app;
+```
+
+The `R2` client also reads these from your app's environment, since it signs
+upload and download URLs itself. You can pass them to the `R2` constructor
+instead. See
+[passing environment variables to components](https://docs.convex.dev/production/environment-variables#component-env-vars)
+for how component env vars work.
 
 ### Using multiple buckets
 
-To use multiple R2 buckets, create separate `R2` instances with different
-config:
+Each install of the component serves one bucket. To use several buckets, install
+the component once per bucket, each with its own env. Set the second bucket's
+values under their own names:
+
+```sh
+npx convex env set ARCHIVE_BUCKET xxxxx
+npx convex env set ARCHIVE_ENDPOINT xxxxx
+npx convex env set ARCHIVE_ACCESS_KEY_ID xxxxx
+npx convex env set ARCHIVE_SECRET_ACCESS_KEY xxxxx
+```
+
+Then declare both sets in `defineApp` and pass each to its install:
+
+```ts
+// convex/convex.config.ts
+import { defineApp } from "convex/server";
+import { v } from "convex/values";
+import r2 from "@convex-dev/r2/convex.config.js";
+
+const app = defineApp({
+  env: {
+    R2_BUCKET: v.string(),
+    R2_ENDPOINT: v.string(),
+    R2_ACCESS_KEY_ID: v.string(),
+    R2_SECRET_ACCESS_KEY: v.string(),
+    ARCHIVE_BUCKET: v.string(),
+    ARCHIVE_ENDPOINT: v.string(),
+    ARCHIVE_ACCESS_KEY_ID: v.string(),
+    ARCHIVE_SECRET_ACCESS_KEY: v.string(),
+  },
+});
+app.use(r2, {
+  env: {
+    R2_BUCKET: app.env.R2_BUCKET,
+    R2_ENDPOINT: app.env.R2_ENDPOINT,
+    R2_ACCESS_KEY_ID: app.env.R2_ACCESS_KEY_ID,
+    R2_SECRET_ACCESS_KEY: app.env.R2_SECRET_ACCESS_KEY,
+  },
+});
+app.use(r2, {
+  name: "r2Archive",
+  env: {
+    R2_BUCKET: app.env.ARCHIVE_BUCKET,
+    R2_ENDPOINT: app.env.ARCHIVE_ENDPOINT,
+    R2_ACCESS_KEY_ID: app.env.ARCHIVE_ACCESS_KEY_ID,
+    R2_SECRET_ACCESS_KEY: app.env.ARCHIVE_SECRET_ACCESS_KEY,
+  },
+});
+
+export default app;
+```
+
+Then create an `R2` client for each install, passing the archive client its own
+config for signing URLs:
 
 ```ts
 import { R2 } from "@convex-dev/r2";
 import { components } from "./_generated/api";
 
-// Primary bucket — reads from R2_* environment variables
 const primary = new R2(components.r2);
-
-// Archive bucket — configured explicitly
-const archive = new R2(components.r2, {
+const archive = new R2(components.r2Archive, {
   bucket: process.env.ARCHIVE_BUCKET!,
   endpoint: process.env.ARCHIVE_ENDPOINT!,
   accessKeyId: process.env.ARCHIVE_ACCESS_KEY_ID!,
   secretAccessKey: process.env.ARCHIVE_SECRET_ACCESS_KEY!,
 });
 ```
-
-Each instance maintains its own config and S3 client. Metadata from all
-buckets coexists in the same Convex table, indexed by bucket name.
 
 ## Uploading files
 
@@ -131,7 +193,10 @@ for React and Svelte that handle the entire upload process:
 - uploads the file to R2
 - stores the file's metadata in your Convex database
 
-**Important**: For proper TypeScript typing in your callbacks, pass your `DataModel` type as a generic parameter to `r2.clientApi<DataModel>()`. This ensures that `ctx` parameters are properly typed with your database schema, and queries return `Doc<"tableName">` instead of `GenericDocument`.
+**Important**: For proper TypeScript typing in your callbacks, pass your
+`DataModel` type as a generic parameter to `r2.clientApi<DataModel>()`. This
+ensures that `ctx` parameters are properly typed with your database schema, and
+queries return `Doc<"tableName">` instead of `GenericDocument`.
 
 1. Instantiate a R2 component client in a file in your app's `convex/` folder:
 
@@ -239,6 +304,27 @@ for React and Svelte that handle the entire upload process:
       />
       <button type="submit" disabled={selectedImage === null}> Upload </button>
     </form>
+   ```
+
+   Other frameworks:
+
+   ```ts
+   import type { ConvexClient } from "convex/browser";
+   import { uploadWithProgress } from "@convex-dev/r2/browser";
+   import { api } from "../convex/_generated/api";
+
+   // The steps that `useUploadFile` runs, on your app's `ConvexClient`.
+   async function uploadFile(convex: ConvexClient, file: File) {
+     const { url, key } = await convex.mutation(
+       api.example.generateUploadUrl,
+       {},
+     );
+     await uploadWithProgress(url, file, ({ loaded, total }) => {
+       console.log(`Uploaded ${loaded} of ${total} bytes`);
+     });
+     await convex.mutation(api.example.syncMetadata, { key });
+     return key;
+   }
    ```
 
 ### Using a custom object key
@@ -377,13 +463,18 @@ function Image({ message }: { message: { url: string } }) {
 route directly to R2's S3 API endpoint, bypassing Cloudflare's edge cache. For
 use cases where you need permanent, CDN-cached URLs (profile pictures, avatars,
 public assets), you can connect a custom domain to your R2 bucket and build the
-URL directly from the object key (eg., cdn.example.com, where example.com is a domain you own).
+URL directly from the object key (eg., cdn.example.com, where example.com is a
+domain you own).
 
 ### Set up an R2 custom domain
 
-You'll first need to connect a custom domain to your R2 bucket - [follow their docs](https://developers.cloudflare.com/rules/origin-rules/tutorials/point-to-r2-bucket-with-custom-domain/) to get started.
+You'll first need to connect a custom domain to your R2 bucket -
+[follow their docs](https://developers.cloudflare.com/rules/origin-rules/tutorials/point-to-r2-bucket-with-custom-domain/)
+to get started.
 
-Cloudflare caches the most common file types automatically. They provide a complete list as well as info on how to enable caching for less common types [in their docs](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/#default-cached-file-extensions).
+Cloudflare caches the most common file types automatically. They provide a
+complete list as well as info on how to enable caching for less common types
+[in their docs](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/#default-cached-file-extensions).
 
 ### Build a CDN URL from an object key
 
@@ -415,7 +506,8 @@ export const listMessages = query({
 });
 ```
 
-> **Note:** Don't use the `r2.dev` public development URL in production - it's rate limited and uncached. Use a custom domain instead.
+> **Note:** Don't use the `r2.dev` public development URL in production - it's
+> rate limited and uncached. Use a custom domain instead.
 
 ## Deleting Files
 
@@ -528,8 +620,8 @@ export const r2 = new R2(components.r2);
 
 const callbacks: R2Callbacks = internal.example;
 
-export const { generateUploadUrl, syncMetadata, onSyncMetadata } = r2.clientApi<DataModel>(
-  {
+export const { generateUploadUrl, syncMetadata, onSyncMetadata } =
+  r2.clientApi<DataModel>({
     // Pass the functions from this file back into the component.
     // Technically only an object with `onSyncMetadata` is required, the recommended
     // pattern is just for convenience.
@@ -543,8 +635,7 @@ export const { generateUploadUrl, syncMetadata, onSyncMetadata } = r2.clientApi<
       // log metadata of synced object
       console.log("metadata", metadata);
     },
-  },
-);
+  });
 ```
 
 <!-- END: Include on https://convex.dev/components -->
